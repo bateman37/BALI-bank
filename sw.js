@@ -1,7 +1,7 @@
 /* Cambia la revisión al publicar archivos nuevos. No toca otras apps del mismo dominio. */
 const base=self.registration.scope;
 const prefix='bali-shell-'+new URL(base).pathname+'@';
-const version=prefix+'0.9.0.4';
+const version=prefix+'0.9.1.2';
 const files=['index.html','manifest.webmanifest','style.css','app.js','bank.js','art.js','island.svg','coin.svg','icon-192.png','icon-512.png','icon-180.png','nunito-400.woff','nunito-700.woff'];
 const urls=files.map(f=>new URL(f,base).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{

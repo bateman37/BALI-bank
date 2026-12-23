@@ -27,13 +27,42 @@ function toast(message,id){
 }
 function hideToast(){el.toast.classList.remove('show')}
 function error(msg){if(el.modal.open&&$('#error')){$('#error').textContent=msg;$('#error').scrollIntoView({block:'nearest'})}else toast(msg)}
-function dismiss(){el.modal.close();el.modal.innerHTML='';confirmFn=null}
+let focusReturn=null;
+function showPanel(){
+ const d=el.modal;
+ if(!d.open)focusReturn=document.activeElement;
+ d.open=true;
+ d.setAttribute('aria-modal','true');
+ d.querySelector('[data-act=close]')?.focus({preventScroll:true});
+ d.querySelector('.sheet-body').scrollTop=0;
+}
+function dismiss(){
+ const d=el.modal;
+ if(!d.open)return;
+ d.open=false;
+ d.replaceChildren();
+ d.removeAttribute('aria-modal');
+ confirmFn=null;
+ if(focusReturn?.isConnected)focusReturn.focus({preventScroll:true});
+ focusReturn=null;
+}
+document.addEventListener('keydown',e=>{
+ if(!el.modal.open)return;
+ if(e.key==='Escape'){e.preventDefault();dismiss();return}
+ if(e.key!=='Tab')return;
+ const items=[...el.modal.querySelectorAll('button:enabled,input:enabled,select:enabled,a[href]')];
+ if(!items.length)return;
+ const first=items[0],last=items.at(-1),active=document.activeElement;
+ if(!el.modal.contains(active)||(!e.shiftKey&&active===last)||(e.shiftKey&&active===first)){
+  e.preventDefault();(e.shiftKey?last:first).focus();
+ }
+});
+
 function modal(title,content,foot='',cls=''){
  hideToast();
  const d=el.modal;d.className=cls;
  d.innerHTML=`<div class="sheet"><div class="sheet-top"><h2 id="modalTitle">${title}</h2><button class="round" aria-label="Cerrar" data-act="close" autofocus>${icon('close')}</button></div><div class="sheet-body">${content}<p role="alert" id="error"></p></div>${foot?`<div class="sheet-foot">${foot}</div>`:''}</div>`;
- if(!d.open)d.showModal();
- d.querySelector('.sheet-body').scrollTop=0;
+ showPanel();
 }
 const solid=(act,text,attr='')=>`<button class="primary" data-act="${act}" ${attr}>${text}</button>`;
 function confirmAction(title,text,label,fn){
@@ -89,6 +118,7 @@ function taskView(){
  <div class="task-head">${admin?'<strong>Catálogo</strong>':tag(total(S,pid))}${admin?`<select aria-label="Estado" id="onfilter">${options([['all','Todas'],['on','Activas'],['off','Desactivadas']],mode)}</select>`:`<button class="link" data-act="admin">${icon('edit',16)}Editar tareas</button>`}</div>
  <div class="tools"><label class="search">${icon('search',19)}<input id="query" type="search" autocomplete="off" placeholder="Buscar tarea" value="${esc(query)}" aria-label="Buscar tarea"></label>
  <select id="category" aria-label="Categoría">${options([[-1,'Todas'],...categories.map((c,i)=>[i,c])],cat)}</select></div>
+ ${admin?'<p class="admin-help">Toca un nombre para asignar o quitar una tarea. Se guarda al momento. El lápiz permite editar los detalles.</p>':''}
  <div id="results">${taskResults()}</div>`;
 }
 function matches(t){
@@ -104,9 +134,10 @@ function taskResults(){
    const disabled=!admin&&done(S,pid,t.id,today);
    const amounts=t.variants.filter(v=>admin||!v[2]||v[2].includes(pid)).map(v=>v[1]);
    const prize=amounts.length?Math.min(...amounts)+'–'+Math.max(...amounts):t.bc||'Libre';
-   return `<button class="task ${!t.on?'muted':''}" data-act="${admin?'edittask':'reward'}" data-id="${t.id}" ${disabled?'disabled':''}>
-   <span><b>${esc(titleOf(t,S))}</b>${admin?`<small>${t.on?t.kids.map(person).join(' · '):'Desactivada'}</small>`:disabled?'<small>Completada hoy</small>':''}</span>
-   ${disabled?icon('check'):`<span class="prize">${coin}${prize}</span>`}${admin?icon('edit',15):''}</button>`;
+   if(admin)return adminRow(t,prize);
+   return `<button class="task" data-act="reward" data-id="${t.id}" ${disabled?'disabled':''}>
+   <span><b>${esc(titleOf(t,S))}</b>${disabled?'<small>Completada hoy</small>':''}</span>
+   ${disabled?icon('check'):`<span class="prize">${coin}${prize}</span>`}</button>`;
   }).join('')}</div>`;
  }).join('');
 }
@@ -223,7 +254,7 @@ function settingsView(){
  <section>${head('Copia de seguridad')}<div class="panel rows">${row('export','Descargar copia','down')}${row('import','Restaurar copia','up')}</div>
  <p class="hint">Los datos se guardan en este navegador. Guarda una copia fuera del móvil antes de borrar datos o cambiar de dispositivo.</p>
  ${head('Aplicación')}<div class="panel rows">${installPrompt?row('install','Instalar Bali Bank','down'):''}${row('help','Cómo funciona','info')}</div>
- <p class="hint" id="offline">${esc(offline)}</p><p class="version">Bali Bank · v0.9</p></section></div>`;
+ <p class="hint" id="offline">${esc(offline)}</p><p class="version">Bali Bank · v0.9.1</p></section></div>`;
 }
 function firstRun(){
  modal('Tu familia',`<p>Escribe los nombres o apodos. Se guardarán solo en este dispositivo.</p>
@@ -243,31 +274,131 @@ function updatePerson(k){
    s.kids[k]={name,pet};s.setupNeeded=false;
  },()=>{dismiss();toast('Perfil actualizado')});
 }
+/* Edición de tareas. El guardado del formulario se gestiona en el propio diálogo. */
+function adminRow(t,prize){
+ const title=esc(titleOf(t,S));
+ return `<article class="management">
+ <button type="button" class="task edit-title" data-act="edittask" data-id="${t.id}">
+ <span><b>${title}</b>${t.on?'':'<small>Desactivada · pulsa para editar</small>'}</span>
+ <span class="prize">${coin}${prize}</span>${icon('edit',17)}</button>
+ ${t.on?`<div class="assign" role="group" aria-label="Perfiles de ${title}">${everyone.map(k=>{
+  const selected=t.kids.includes(k);
+  return `<button type="button" data-act="assign" data-k="${k}" data-id="${t.id}" class="${pname(k)}" aria-pressed="${selected}" aria-label="${person(k)} · ${title}">${icon(selected?'check':'plus',16)}<span>${person(k)}</span></button>`;
+ }).join('')}</div>`:''}</article>`;
+}
 function editTask(id){
  const t=id?S.tasks.find(x=>x.id===id):{id:'',cat:cat<0?0:cat,title:'',kids:everyone,on:true,bc:'',variants:[]};
- modal(id?'Editar tarea':'Nueva tarea',`<label class="field">Nombre<input id="title" maxlength="90" value="${esc(titleOf(t,S))}" placeholder="Nombre de la tarea"></label>
- <label class="field">Categoría<select id="cat">${options(categories.map((c,i)=>[i,c]),t.cat)}</select></label>
- ${t.variants.length?`<h3>BC según la duración</h3>${t.variants.map(([label,bc,kids],i)=>`<label class="linefield">${esc(label)}${kids?' · '+kids.map(person).join(', '):''}<input type="number" inputmode="numeric" min="1" max="999999" id="v${i}" value="${bc}"></label>`).join('')}`:`<label class="field">Recompensa en BC<input type="number" id="bc" inputmode="numeric" min="0" max="999999" value="${t.bc}" placeholder="Ej. 15"></label><p class="hint">Escribe 0 para elegir la cantidad al premiar.</p>`}
- <h3>Disponible para</h3><div class="checks">${everyone.map(k=>`<label><input type="checkbox" name="allowed" value="${k}" ${t.kids.includes(k)?'checked':''}>${person(k)}</label>`).join('')}</div>
- <label class="on"><input type="checkbox" id="enabled" ${t.on?'checked':''}>Tarea activa</label>
- <p class="hint">Solo una vez al día por perfil. Los cambios conservan los movimientos anteriores.</p>`,solid('savetask','Guardar tarea',`data-id="${id||''}"`));
+ if(!t){toast('Vuelve a abrir la tarea desde el catálogo.');return}
+ hideToast();confirmFn=null;
+ const d=el.modal;
+ d.className='task-dialog';
+ d.innerHTML=`<form class="sheet" id="taskForm" novalidate autocomplete="off">
+ <div class="sheet-top"><h2 id="modalTitle">${id?'Editar tarea':'Nueva tarea'}</h2><button class="round" type="button" aria-label="Cerrar" data-act="close" autofocus>${icon('close')}</button></div>
+ <div class="sheet-body">
+ <label class="field">Nombre<input name="taskTitle" maxlength="90" value="${esc(titleOf(t,S))}" placeholder="Nombre de la tarea"></label>
+ <label class="field">Categoría<select name="taskCategory">${options(categories.map((c,i)=>[i,c]),t.cat)}</select></label>
+ ${t.variants.length?`<h3>BC según la duración</h3>${t.variants.map(([label,bc,kids],i)=>`<label class="linefield">${esc(label)}${kids?' · '+kids.map(person).join(', '):''}<input type="number" inputmode="numeric" min="1" max="999999" name="price${i}" value="${bc}"></label>`).join('')}`:`<label class="field">Recompensa en BC<input type="number" name="taskPrice" inputmode="numeric" min="0" max="999999" value="${t.bc}" placeholder="Ej. 15"></label><p class="hint">Escribe 0 para elegir la cantidad al premiar.</p>`}
+ <h3>Disponible para</h3><div class="checks">${everyone.map(k=>`<label class="${pname(k)}"><input type="checkbox" name="allowed" value="${k}" ${t.kids.includes(k)?'checked':''}><span>${person(k)}</span></label>`).join('')}</div>
+ <label class="on"><input type="checkbox" name="active" ${t.on?'checked':''}>Tarea activa</label>
+ <p class="hint">Una vez al día por perfil. Los movimientos anteriores se conservan.</p></div>
+ <div class="sheet-foot"><p id="error" role="alert"></p><button class="primary" type="submit">Guardar tarea</button></div>
+ </form>`;
+ const form=d.querySelector('form');
+ const submit=form.querySelector('button[type="submit"]');
+ const exit=form.querySelector('[data-act="close"]');
+ const note=form.querySelector('#error');
+ form.addEventListener('input',()=>{note.textContent=''});
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(submit.disabled)return;
+  note.textContent='';submit.disabled=exit.disabled=true;
+  submit.textContent='Guardando…';
+  try{
+   const data=new FormData(form);
+   const name=String(data.get('taskTitle')||'').trim();
+   const fields={
+    name, cat:Number(data.get('taskCategory')), on:data.has('active'),
+    kids:data.getAll('allowed').map(Number),
+    price:data.get('taskPrice'),
+    prices:t.variants.map((_,i)=>data.get('price'+i))
+   };
+   const result=await storeEdit(s=>replaceTask(s,t,fields));
+   if(d.contains(form))dismiss();
+   toast(savedText(result));
+  }catch(err){
+   note.textContent=editError(err);
+  }finally{
+   submit.disabled=exit.disabled=false;submit.textContent='Guardar tarea';
+  }
+ });
+ showPanel();
 }
-function updateTask(id){
- const t=id?JSON.parse(JSON.stringify(S.tasks.find(x=>x.id===id))):{id:uid(),variants:[],bc:0};
- const name=$('#title').value.trim();
- if(!id||name!==titleOf(t,S))t.title=name;
- t.cat=+$('#cat').value;t.on=$('#enabled').checked;
- t.kids=[...document.querySelectorAll('input[name=allowed]:checked')].map(e=>+e.value);
- t.variants.forEach((v,i)=>{v[1]=+$('#v'+i).value});
- if(!t.variants.length)t.bc=$('#bc').value===''?-1:+$('#bc').value;
- save(s=>{
-  valid(str(name,90),'Escribe el nombre de la tarea.');
-  valid(!s.tasks.some(x=>x.id!==t.id&&clean(titleOf(x,s))===clean(name)),'Ya hay una tarea con ese nombre.');
-  valid(t.kids.length,'Elige al menos un perfil.');
-  valid(t.variants.every(v=>isAmount(v[1]))&&(isAmount(t.bc)||t.bc===0),'Revisa las cantidades de BC.');
-  validateTask(t);if(id)s.tasks[s.tasks.findIndex(x=>x.id===id)]=t;else s.tasks.unshift(t);
- },()=>{dismiss();toast('Tarea guardada')});
+function replaceTask(s,original,fields){
+ const index=original.id?s.tasks.findIndex(x=>x.id===original.id):-1;
+ valid(!original.id||index>=0,'La tarea ya no existe. Vuelve al catálogo.');
+ const previous=index>=0?s.tasks[index]:original;
+ valid(JSON.stringify(previous)===JSON.stringify(original),'La tarea se ha modificado en otra ventana. Ciérrala y vuelve a abrirla.');
+ const t={...previous,id:original.id||uid(),cat:fields.cat,on:fields.on,kids:fields.kids};
+ valid(str(fields.name,90),'Escribe el nombre de la tarea.');
+ if(!original.id||fields.name!==titleOf(previous,s)){
+  valid(!s.tasks.some(x=>x.id!==t.id&&clean(titleOf(x,s))===clean(fields.name)),'Ya hay una tarea con ese nombre.');
+  t.title=fields.name;
+ }
+ if(!t.on&&!t.kids.length)t.kids=previous.kids.slice();
+ valid(t.kids.length,'Elige al menos un perfil o desmarca «Tarea activa».');
+ if(t.variants.length){
+  t.variants=t.variants.map((v,i)=>{
+   const price=Number(fields.prices[i]);
+   valid(isAmount(price),'Indica un número entero de BC para cada duración.');
+   return [v[0],price,...v.slice(2)];
+  });
+ }else{
+  const price=Number(fields.price);
+  valid(fields.price!==null&&String(fields.price).trim()!==''&&(price===0||isAmount(price)),'Escribe una recompensa entera de 0 a 999999 BC.');
+  t.bc=price;
+ }
+ validateTask(t);
+ if(index>=0)s.tasks[index]=t;else s.tasks.unshift(t);
+ return t;
 }
+function editError(err){
+ if(err?.name==='QuotaExceededError')return 'No hay espacio en el móvil para guardar. Libera espacio sin borrar los datos de Bali Bank.';
+ if(err?.name==='Error'&&err.message)return err.message;
+ return 'No se pudo confirmar el cambio. Vuelve a abrir Bali Bank e inténtalo de nuevo. ('+(err?.name||'Guardado')+')';
+}
+function savedText(t){return t.on?'Guardada para '+t.kids.map(k=>S.kids[k].name).join(' · '):'Tarea desactivada'}
+let writingTask=false;
+async function storeEdit(change){
+ valid(!writingTask,'Hay otro cambio en curso. Espera un momento.');
+ writingTask=true;
+ try{
+  const result=await transaction(change,8000);
+  const written=result.value;
+  valid(result.s.tasks.some(t=>t.id===written.id&&JSON.stringify(t)===JSON.stringify(written)),'No se pudo verificar el cambio. Vuelve a abrir la tarea.');
+  accept(result);
+  return written;
+ }finally{writingTask=false}
+}
+async function toggleAssignment(b,id,k){
+ if(b.disabled)return;
+ const add=b.getAttribute('aria-pressed')!=='true';
+ const t=S.tasks.find(t=>t.id===id);
+ if(!t||!t.on)return;
+ if(!add&&t.kids.length===1){editTask(id);error('Para quitarla a todos, desmarca «Tarea activa» y guarda.');return}
+ b.disabled=true;
+ try{
+  const result=await storeEdit(s=>{
+   const current=s.tasks.find(t=>t.id===id);
+   valid(current?.on&&isKid(k),'Revisa la tarea antes de cambiar el perfil.');
+   current.kids=everyone.filter(n=>n===k?add:current.kids.includes(n));
+   valid(current.kids.length,'Selecciona un perfil o desactiva la tarea.');
+   validateTask(current);return current;
+  });
+  toast(savedText(result));
+ }catch(e){toast(editError(e))}
+ finally{b.disabled=false}
+}
+
 async function download(){
  try{
   const {s}=await transaction(),copy=backup(s);
@@ -314,7 +445,7 @@ function chime(){
 }
 function celebrate(x){
  if(S.sound)chime();
- if(!S.effects||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ if(!S.effects||!Element.prototype.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const b=total(S,x.k),milestone=Math.floor(b/60)>Math.floor((b-x.bc)/60);
  const fx=$('#fx');fx.innerHTML='';
  for(let i=0;i<(milestone?43:9);i++){
@@ -323,28 +454,51 @@ function celebrate(x){
   else item.style.background=['#f45c87','#14c3a0','#fbd051','#9866ef'][i%4];
   fx.append(item);
   const dx=(Math.random()-.5)*Math.min(700,innerWidth)*1.3,dy=60+Math.random()*180;
+  setTimeout(()=>item.remove(),1750);
   item.animate([{transform:'scale(.1)'},{transform:`translate(${dx*.55}px,-${dy}px) rotate(${dx}deg)`,opacity:1,offset:.46},{transform:`translate(${dx}px,40vh) rotate(360deg)`,opacity:0}],{duration:880+Math.random()*500,easing:'ease-out'}).onfinish=()=>item.remove();
  }
 }
 function accept({s,update,auto}){
  S=s;
- if(update)channel?.postMessage('refresh');
+ if(update&&channel){
+  try{channel.postMessage('refresh')}catch{channel=null}
+ }
  render();
  if(auto.length)toast('Tiempo agotado · '+auto.map(x=>s.kids[x.k].name).join(', '));
 }
 async function sync(){
  try{accept(await transaction())}catch(e){error(e.message)}
 }
-let saving=false;
+// Solo se bloquea el control que ha iniciado la operación.
+let sourceButton=null;
+const pendingPanels=new WeakSet();
 async function save(fn,after){
- if(saving)return;
- saving=true;
+ const source=sourceButton;
+ const panel=el.modal.open?el.modal.firstElementChild:null;
+ if(panel&&pendingPanels.has(panel)){error('Este cambio ya se está guardando.');return}
+ if(panel)pendingPanels.add(panel);
+ const label=source?.innerHTML;
+ if(source){
+  source.disabled=true;source.setAttribute('aria-busy','true');
+  if(panel)source.textContent='Guardando…';
+ }
  try{
-  const res=await transaction(fn);
-  accept(res);
-  if(after)after(res.value);
- }catch(e){error(e.message)}finally{saving=false}
+  const result=await transaction(fn);
+  accept(result);
+  if(panel&&!panel.isConnected){
+   toast('Movimiento o cambio guardado.');return;
+  }
+  if(after)after(result.value);
+ }catch(e){error(editError(e))}
+ finally{
+  if(panel)pendingPanels.delete(panel);
+  if(source?.isConnected){
+   source.disabled=false;source.removeAttribute('aria-busy');
+   if(panel)source.innerHTML=label;
+  }
+ }
 }
+
 function action(b){
  const {act,id,i,prop}=b.dataset,k=+b.dataset.k;
  switch(act){
@@ -364,7 +518,7 @@ function action(b){
  case 'give':{
   const amount=Number($('#custom')?.value),note=$('#note')?.value.trim();
   return save(s=>earn(s,k,id,+i,amount,note),x=>{
-   dismiss();if(view==='earn')go('home');
+   const returnHome=view==='earn';dismiss();if(returnHome)go('home');
    toast(S.kids[k].name+' · +'+x.bc+' BC',x.id);celebrate(x);
   });
  }
@@ -390,18 +544,24 @@ function action(b){
  case 'saveperson':return updatePerson(k);
  case 'edittask':return editTask(id);
  case 'newtask':return editTask();
- case 'savetask':return updateTask(id);
+ case 'assign':return toggleAssignment(b,id,k);
  case 'toggle':return save(s=>s[prop]=!s[prop],()=>{if(prop==='sound'&&S.sound)chime()});
  case 'export':return download();
  case 'import':$('#file').click();return;
  case 'install':if(installPrompt){installPrompt.prompt();installPrompt=null;render()}return;
  }
 }
-document.addEventListener('click',e=>{
+function activateControl(e){
+ if(e.target===el.modal){dismiss();return}
  const b=e.target.closest('button[data-act]');
- if(b&&!b.disabled)action(b);
- if(e.target===el.modal)dismiss();
-});
+ if(!b||b.disabled||(el.modal.open&&!el.modal.contains(b)))return;
+ try{
+  sourceButton=b;
+  const result=action(b);
+  if(result?.catch)result.catch(err=>error(editError(err)));
+ }catch(err){error(editError(err))}finally{sourceButton=null}
+}
+for(const area of [el.top,el.nav,el.main,el.modal,el.toast])area.addEventListener('click',activateControl);
 document.addEventListener('input',e=>{
  if(e.target.id==='query'){query=e.target.value;$('#results').innerHTML=taskResults()}
  if(e.target.id==='minutes')calcSpend();
@@ -424,7 +584,8 @@ window.addEventListener('appinstalled',()=>{installPrompt=null;if(S&&view==='set
 async function prepareOffline(){
  if(!('serviceWorker' in navigator))return updateOffline('Sin modo offline. Abre la app desde GitHub Pages por HTTPS.');
  try{
-  await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+  const registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+  if(navigator.onLine)registration.update().catch(()=>{});
   await navigator.serviceWorker.ready;
   updateOffline('Lista para usar sin conexión.');
  }catch{updateOffline('No se pudo preparar el modo sin conexión. Comprueba Internet y vuelve a abrir la app.')}

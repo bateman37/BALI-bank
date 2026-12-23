@@ -151,32 +151,80 @@ function settle(s,now=Date.now()){
 function backup(s,now=Date.now()){
  const copy=JSON.parse(JSON.stringify(s));settle(copy,now);
  copy.timers.forEach(t=>{if(t){t.elapsed=used(t,now);t.start=null}});
- return {format:'Bali Bank',version:'0.9',savedAt:now,data:copy};
+ return {format:'Bali Bank',version:'0.9.1',savedAt:now,data:copy};
 }
-/* Un único registro y transacciones de lectura-escritura para serializar pestañas. */
-let db;
+/* IndexedDB serializa las escrituras. Nunca se reintenta automáticamente un cobro. */
+let db,opening;
 function openBank(){
- return new Promise((resolve,reject)=>{
+ if(db)return Promise.resolve(false);
+ if(opening)return opening;
+ opening=new Promise((resolve,reject)=>{
   const req=indexedDB.open(dbName,1);
-  let fresh=false;
+  let fresh=false,expired=false;
+  const guard=setTimeout(()=>{
+   expired=true;
+   reject(Error('El almacenamiento no responde. Cierra las demás pestañas de Bali Bank y vuelve a abrir la app.'));
+  },8000);
   req.onupgradeneeded=()=>{req.result.createObjectStore('bank');fresh=true};
-  req.onsuccess=()=>{db=req.result;db.onversionchange=()=>db.close();resolve(fresh)};
-  req.onerror=()=>reject(req.error);
- });
+  req.onsuccess=()=>{
+   clearTimeout(guard);
+   const connection=req.result;
+   if(expired){connection.close();return}
+   db=connection;
+   const detach=()=>{if(db===connection)db=null};
+   connection.onclose=detach;
+   connection.onversionchange=()=>{connection.close();detach()};
+   resolve(fresh);
+  };
+  req.onerror=()=>{clearTimeout(guard);reject(req.error)};
+ }).finally(()=>{opening=null});
+ return opening;
 }
-function transaction(change){
+async function transaction(change,deadline=8000){
+ await openBank();
+ const connection=db;
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction('bank','readwrite'),bank=tx.objectStore('bank'),r=bank.get('state');
-  let s,value,err,update,auto;
-  r.onsuccess=()=>{
+  let tx,s,value,err,update,auto,finished=false;
+  const stop=reason=>{if(finished)return;finished=true;clearTimeout(watch);reject(reason)};
+  function disconnect(){
+   if(connection===db)db=null;
+   try{connection.close()}catch{}
+  }
+  const watch=setTimeout(()=>{
+   if(finished)return;
+   try{tx.abort()}catch{}
+   disconnect();
+   stop(Error('No se pudo confirmar el guardado. Cierra esta ventana y revisa el saldo o la tarea antes de repetir.'));
+  },deadline);
+  try{
+   tx=connection.transaction('bank','readwrite');
+   const bank=tx.objectStore('bank');
+   const r=bank.get('state');
+   r.onsuccess=()=>{
+    if(finished)return;
     try{
      s=r.result||initial();auto=settle(s);
      if(change)value=change(s);
      update=!!(change||!r.result||auto.length);
-     if(update)bank.put(s,'state');
+     if(update){
+      bank.put(s,'state');
+      if(change){
+       const verify=bank.get('state');
+       verify.onsuccess=()=>{s=verify.result};
+      }
+     }
     }catch(e){err=e;tx.abort()}
-  };
-  tx.oncomplete=()=>resolve({s,value,update,auto});
-  tx.onabort=()=>reject(err||Error('No se pudo guardar. Comprueba el espacio del móvil.'));
+   };
+   tx.oncomplete=()=>{
+    if(finished)return;
+    finished=true;clearTimeout(watch);
+    resolve({s,value,update,auto});
+   };
+   tx.onabort=()=>{
+    if(finished)return;
+    if(!err)disconnect();
+    stop(err||Error(tx.error?.name==='QuotaExceededError'?'No hay espacio en el móvil para guardar. Libera espacio sin borrar los datos de Bali Bank.':'No se pudo guardar. Vuelve a abrir la app sin borrar sus datos.'));
+   };
+  }catch(e){disconnect();stop(Error('Se interrumpió la conexión con los datos del móvil. Vuelve a intentarlo.'))}
  });
 }
