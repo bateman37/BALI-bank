@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f8ff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bali Bank">
+<meta name="description" content="Monederos familiares de Bali Coins para gestionar tareas y tiempo de pantalla en un único dispositivo.">
+<title>Bali Bank</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="preload" href="./nunito-700.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<script src="./art.js" defer></script>
+<script src="./bank.js" defer></script>
+<script src="./app.js" defer></script>
+</head>
+<body>
+<div id="frame">
+<header id="top"></header>
+<main id="main"><p class="hint">Abriendo los monederos…</p><noscript>Activa JavaScript para usar Bali Bank.</noscript></main>
+</div>
+<nav id="nav" aria-label="Navegación"></nav>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="fx" aria-hidden="true"></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+</body></html>

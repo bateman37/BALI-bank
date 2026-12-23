@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>
+<linearGradient id="gold" x2="0.35" y2="1"><stop stop-color="#fff3a2"/><stop offset=".46" stop-color="#ffcf36"/><stop offset="1" stop-color="#ff9d12"/></linearGradient>
+<linearGradient id="face" x2=".8" y2="1"><stop stop-color="#ffb01c"/><stop offset=".74" stop-color="#ffdb4d"/><stop offset="1" stop-color="#ffb52e"/></linearGradient>
+<path id="letter" fill-rule="evenodd" d="M37 24h15q17 0 17 12 0 7-6 10 8 2 8 11 0 14-18 14H37q-5 0-5-5V29q0-5 5-5m7 10v9h8q6 0 6-5 0-4-7-4zm0 18v9h9q6 0 6-5 0-4-6-4z"/>
+</defs>
+<circle fill="#cd6b0a" cx="50" cy="52.5" r="47"/>
+<circle fill="url(#gold)" stroke="#ffb21f" stroke-width="2.5" cx="50" cy="48" r="46"/>
+<circle fill="url(#face)" stroke="#f59a13" stroke-width="3.3" cx="50" cy="48" r="35.5"/>
+<path fill="none" stroke="#fff9bc" stroke-width="4" stroke-linecap="round" d="M13 30A42 42 0 0 1 43 7M53 7l4 1"/>
+<path fill="none" stroke="#ffe46e" stroke-width="2.3" stroke-linecap="round" d="M18 67a38 38 0 0 0 58 8"/>
+<use href="#letter" fill="#ffef82" transform="translate(0 2.5)"/><use href="#letter" fill="#ae5609"/></svg>
